@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jinsb Themes — Asset Preview</title>
+<style>
+:root{color-scheme:light dark;font:16px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;--bg:light-dark(#f5f6fa,#101216);--card:light-dark(#fff,#1d2027);--muted:light-dark(#565c69,#b3b9c9);--accent:light-dark(#2356b6,#a2bdff)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg)}main{max-width:1000px;margin:auto;padding:28px 20px}h1{font-size:30px;letter-spacing:-.04em;margin:8px 0}h2{font-size:19px;margin:0 0 12px}p{color:var(--muted);line-height:1.55}.panel{background:var(--card);border-radius:20px;padding:20px;margin-block:16px}.actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}button,select,input[type=search],input[type=text],.fileButton{font:inherit;border:1px solid #8886;border-radius:12px;padding:10px 14px;background:var(--card);color:inherit}button,.fileButton{cursor:pointer}button.primary,.fileButton{background:var(--accent);color:var(--bg);border:none}.fileButton input{position:absolute;width:1px;height:1px;opacity:0}.fileButton:focus-within{outline:2px solid currentColor}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px}.tile{min-width:0;background:var(--bg);padding:12px;border-radius:15px;display:grid;gap:8px;justify-items:center;text-align:center}.tile img{width:62px;height:62px;object-fit:contain;display:block}.tile span{font-size:12px;overflow-wrap:anywhere;max-width:100%}.muted{color:var(--muted);font-size:13px}.tile strong{overflow-wrap:anywhere;font-size:13px}.tabs button[aria-pressed=true]{border:2px solid var(--accent);color:var(--accent)}.details{overflow-wrap:anywhere}.empty{padding:32px;text-align:center}.status{margin-top:12px}button:disabled{opacity:.5;cursor:default}
+</style>
+</head>
+<body><main>
+<header><div class="muted">JINSB THEMES</div><h1>Theme workspace</h1><p>Import existing icon assets, inspect matches, and preview your collections. This tool runs entirely in your browser and does not change system icons.</p></header>
+<section class="panel"><h2>Import a collection</h2><div class="actions">
+<label for="format" class="muted">Theme format</label><select id="format"><option value="snowboard">SnowBoard (.theme)</option><option value="plampy-cc">PlampyUI — Control Center</option><option value="plampy-og">PlampyOG</option></select>
+<label class="fileButton">Choose folder<input id="folder" type="file" webkitdirectory multiple></label>
+<label class="fileButton">Choose images<input id="files" type="file" accept=".png,.jpg,.jpeg,.webp" multiple></label>
+<button id="clear" type="button">Clear workspace</button>
+</div><p class="muted">Extract ZIP archives first. Folder import preserves relative paths. Imported files are not uploaded or installed.</p><div id="status" class="status muted" role="status" aria-live="polite">No collection loaded.</div></section>
+<section class="panel"><div class="actions" style="justify-content:space-between"><h2>Icon library</h2><input id="search" type="search" placeholder="Find an icon" aria-label="Find an icon"></div><div class="actions tabs" id="tabs" aria-label="Collection filters"><button data-filter="all" aria-pressed="true">All</button><button data-filter="snowboard" aria-pressed="false">SnowBoard</button><button data-filter="plampy-cc" aria-pressed="false">Control Center</button><button data-filter="plampy-og" aria-pressed="false">PlampyOG</button></div><p id="count" class="muted"></p><div id="grid" class="grid"></div><p id="empty" class="empty muted">Choose a collection to preview its icons.</p></section>
+<section class="panel"><h2>Selected asset</h2><div id="details" class="details muted">Select an icon to inspect its filename and identifier.</div><div class="actions" style="margin-top:14px"><button id="export" disabled type="button">Export asset index (JSON)</button></div><p class="muted">The index contains relative asset names and optional inferred bundle identifiers, not system target paths.</p></section>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const labels={snowboard:'SnowBoard','plampy-cc':'PlampyUI CC','plampy-og':'PlampyOG'};
+const maxFiles=2000,maxBytes=16*1024*1024;
+let assets=[],filter='all',serial=0;
+function parseAsset(path,format){
+ const name=path.split('/').pop();
+ if(!/\.(png|jpe?g|webp)$/i.test(name))return null;
+ const stem=name.replace(/\.[^.]+$/,'');
+ const key=stem.replace(/(?:@[123]x|-large|~iphone|~ipad)+$/gi,'');
+ const bundleID=format==='snowboard' && /(?:^|\/)IconBundles\//i.test(path) && /^[a-z0-9_-]+(?:\.[a-z0-9_-]+)+$/i.test(key)?key:null;
+ return {name,key,bundleID};
+}
+function importFiles(files,format){
+ let added=0,skipped=0;
+ for(const f of files){
+  if(assets.length>=maxFiles||f.size>maxBytes){skipped++;continue}
+  const path=f.webkitRelativePath||f.name,meta=parseAsset(path,format);
+  if(!meta){skipped++;continue}
+  const signature=[format,path,f.size,f.lastModified].join('|');
+  if(assets.some(a=>a.signature===signature)){skipped++;continue}
+  assets.push({...meta,id:++serial,signature,path,format,size:f.size,url:URL.createObjectURL(f)});added++;
+ }
+ $('status').textContent=added+' added, '+skipped+' skipped. '+assets.length+' total.';
+ render();
+}
+function render(){
+ const q=$('search').value.trim().toLowerCase();
+ const shown=assets.filter(a=>(filter==='all'||a.format===filter)&&[a.name,a.key,a.path,a.bundleID||''].join(' ').toLowerCase().includes(q));
+ $('count').textContent=shown.length+' of '+assets.length+' assets';
+ $('grid').replaceChildren();$('empty').hidden=shown.length>0;$('empty').textContent=assets.length?'No matching icons.':'Choose a collection to preview its icons.';
+ for(const a of shown){
+  const button=document.createElement('button');button.type='button';button.className='tile';button.setAttribute('aria-label','Inspect '+a.name);
+  const img=document.createElement('img');img.src=a.url;img.alt='';img.loading='lazy';
+  const title=document.createElement('strong');title.textContent=a.key;
+  const caption=document.createElement('span');caption.className='muted';caption.textContent=labels[a.format];
+  button.append(img,title,caption);button.addEventListener('click',()=>{$('details').textContent=labels[a.format]+' · '+a.path+' · '+(a.bundleID?'Inferred bundle ID: '+a.bundleID:'Asset name: '+a.key)+' · '+Math.ceil(a.size/1024)+' KB';});$('grid').append(button);
+ }
+ $('export').disabled=!assets.length;
+}
+for(const id of ['folder','files'])$(id).addEventListener('change',e=>{importFiles(Array.from(e.target.files),$('format').value);e.target.value='';});
+$('search').addEventListener('input',render);
+$('tabs').addEventListener('click',e=>{if(!e.target.dataset.filter)return;filter=e.target.dataset.filter;for(const b of $('tabs').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.filter===filter));render();});
+$('clear').addEventListener('click',()=>{for(const a of assets)URL.revokeObjectURL(a.url);assets=[]; $('status').textContent='Workspace cleared.';$('details').textContent='Select an icon to inspect its filename and identifier.';render();});
+$('export').addEventListener('click',()=>{const index={version:1,scope:'preview-only',assets:assets.map(({name,key,bundleID,path,format,size})=>({name,key,bundleID,path,format,size}))};const url=URL.createObjectURL(new Blob([JSON.stringify(index,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='theme-asset-index.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);});
+window.addEventListener('pagehide',()=>{for(const a of assets)URL.revokeObjectURL(a.url);});
+render();
+</script></body></html>
